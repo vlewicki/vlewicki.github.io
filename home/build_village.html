@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Изометрическая сетка — палитра объектов</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #1a1a2e; }
+        canvas { display: block; }
+
+        #hint {
+            position: absolute; top: 12px; left: 12px;
+            color: #fff; font-family: sans-serif; font-size: 13px;
+            background: rgba(0,0,0,0.5); padding: 8px 12px; border-radius: 6px;
+            pointer-events: none; line-height: 1.5;
+        }
+
+        #palette {
+            position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 8px;
+            background: rgba(0,0,0,0.55); padding: 10px; border-radius: 10px;
+            font-family: sans-serif;
+        }
+        .palette-btn {
+            display: flex; flex-direction: column; align-items: center; gap: 4px;
+            width: 72px; padding: 8px 6px;
+            border: 2px solid transparent; border-radius: 8px;
+            background: rgba(255,255,255,0.08); color: #ddd;
+            font-size: 12px; cursor: pointer;
+            transition: background 0.15s, border-color 0.15s;
+            user-select: none;
+        }
+        .palette-btn:hover { background: rgba(255,255,255,0.18); }
+        .palette-btn.active {
+            border-color: #4fc3f7;
+            background: rgba(79,195,247,0.25);
+            color: #fff;
+        }
+        .palette-btn .icon { font-size: 22px; line-height: 1; }
+
+        /* Mode toggle button */
+        #mode-toggle {
+            position: absolute; top: 12px; right: 12px;
+            font-family: sans-serif; font-size: 14px;
+            padding: 10px 18px; border-radius: 8px; cursor: pointer;
+            border: 2px solid #4fc3f7; background: rgba(0,0,0,0.6);
+            color: #4fc3f7; font-weight: bold;
+            transition: background 0.15s, color 0.15s;
+            user-select: none; z-index: 10;
+        }
+        #mode-toggle:hover { background: rgba(79,195,247,0.2); }
+        #mode-toggle.active { background: rgba(79,195,247,0.3); color: #fff; }
+
+        /* Crosshair for first-person mode */
+        #crosshair {
+            position: absolute; top: 50%; left: 50%;
+            width: 20px; height: 20px; margin: -10px 0 0 -10px;
+            pointer-events: none; display: none; z-index: 5;
+        }
+        #crosshair::before, #crosshair::after {
+            content: ''; position: absolute; background: rgba(255,255,255,0.7);
+        }
+        #crosshair::before {
+            width: 2px; height: 20px; left: 9px; top: 0;
+        }
+        #crosshair::after {
+            width: 20px; height: 2px; left: 0; top: 9px;
+        }
+
+        #fps-hint {
+            position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+            color: #fff; font-family: sans-serif; font-size: 13px;
+            background: rgba(0,0,0,0.55); padding: 8px 16px; border-radius: 8px;
+            pointer-events: none; display: none; text-align: center;
+        }
+    </style>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="hint">
+        ЛКМ — поставить объект · ПКМ — удалить объект · ЛКМ+движение — вращение · ПКМ+движение — панорама · Колесо — зум
+    </div>
+
+    <button id="mode-toggle">🚶 Режим ходьбы</button>
+
+    <div id="crosshair"></div>
+    <div id="fps-hint">WASD — движение · Мышь — обзор · ESC или кнопка — выход в редактор</div>
+
+    <div id="palette">
+        <button class="palette-btn active" data-type="house">
+            <span class="icon">🏠</span><span>Домик</span>
+        </button>
+        <button class="palette-btn" data-type="tree">
+            <span class="icon">🌳</span><span>Дерево</span>
+        </button>
+        <button class="palette-btn" data-type="well">
+            <span class="icon">🪣</span><span>Колодец</span>
+        </button>
+        <button class="palette-btn" data-type="truck">
+            <span class="icon">🚚</span><span>Грузовик</span>
+        </button>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // ---------- Сцена, камера, рендерер ----------
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1a1a2e);
+        scene.fog = new THREE.Fog(0x1a1a2e, 40, 120);
+
+        const camera = new THREE.PerspectiveCamera(
+            45, window.innerWidth / window.innerHeight, 0.1, 1000
+        );
+        camera.position.set(30, 30, 30);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.body.appendChild(renderer.domElement);
+
+        // ---------- Управление (OrbitControls) ----------
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.target.set(0, 0, 0);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+        controls.maxPolarAngle = Math.PI / 2 - 0.05;
+        controls.minDistance = 10;
+        controls.maxDistance = 150;
+        renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+
+        // ---------- Свет ----------
+        scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 2.2);
+        dirLight.position.set(20, 30, 15);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.set(2048, 2048);
+        const d = 60;
+        dirLight.shadow.camera.left = -d;
+        dirLight.shadow.camera.right = d;
+        dirLight.shadow.camera.top = d;
+        dirLight.shadow.camera.bottom = -d;
+        dirLight.shadow.camera.near = 1;
+        dirLight.shadow.camera.far = 100;
+        scene.add(dirLight);
+
+        // ---------- Поле / сетка ----------
+        const GRID_SIZE = 40;
+        const CELL = 1;
+        const HALF = GRID_SIZE / 2;
+
+        const groundGeo = new THREE.PlaneGeometry(GRID_SIZE, GRID_SIZE);
+        const groundMat = new THREE.MeshStandardMaterial({
+            color: 0x2a2a4a, roughness: 0.95
+        });
+        const ground = new THREE.Mesh(groundGeo, groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        const grid = new THREE.GridHelper(GRID_SIZE, GRID_SIZE / CELL, 0x6666aa, 0x444466);
+        grid.position.y = 0.01;
+        scene.add(grid);
+
+        // ---------- Строители объектов ----------
+
+        function buildHouse() {
+            const g = new THREE.Group();
+
+            const walls = new THREE.Mesh(
+                new THREE.BoxGeometry(1, 0.8, 1),
+                new THREE.MeshStandardMaterial({ color: 0xf0e0c0, roughness: 0.9 })
+            );
+            walls.position.y = 0.4;
+            walls.castShadow = true; walls.receiveShadow = true;
+            g.add(walls);
+
+            const roof = new THREE.Mesh(
+                new THREE.ConeGeometry(0.85, 0.6, 4),
+                new THREE.MeshStandardMaterial({ color: 0xc0392b, roughness: 0.8 })
+            );
+            roof.position.y = 1.1;
+            roof.rotation.y = Math.PI / 4;
+            roof.castShadow = true;
+            g.add(roof);
+
+            return g;
+        }
+
+        // --- Деревья: два варианта ---
+        function buildFir() {
+            const g = new THREE.Group();
+
+            const trunk = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.1, 0.14, 0.6, 8),
+                new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 1 })
+            );
+            trunk.position.y = 0.3;
+            trunk.castShadow = true;
+            g.add(trunk);
+
+            const leafMat = new THREE.MeshStandardMaterial({ color: 0x2e8b57, roughness: 1 });
+            const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.7, 8), leafMat);
+            c1.position.y = 0.9; c1.castShadow = true; g.add(c1);
+            const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.6, 8), leafMat);
+            c2.position.y = 1.3; c2.castShadow = true; g.add(c2);
+            const c3 = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.5, 8), leafMat);
+            c3.position.y = 1.7; c3.castShadow = true; g.add(c3);
+
+            return g;
+        }
+
+        function buildBroadleaf() {
+            const g = new THREE.Group();
+
+            const trunk = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.12, 0.16, 0.9, 8),
+                new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 1 })
+            );
+            trunk.position.y = 0.45;
+            trunk.castShadow = true;
+            g.add(trunk);
+
+            const leafMat = new THREE.MeshStandardMaterial({ color: 0x3cb371, roughness: 1 });
+
+            const crown = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 10), leafMat);
+            crown.position.y = 1.25;
+            crown.scale.set(1, 0.9, 1);
+            crown.castShadow = true;
+            g.add(crown);
+
+            const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 8), leafMat);
+            s1.position.set(0.3, 1.05, 0.15);
+            s1.castShadow = true;
+            g.add(s1);
+
+            const s2 = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), leafMat);
+            s2.position.set(-0.25, 1.1, -0.2);
+            s2.castShadow = true;
+            g.add(s2);
+
+            return g;
+        }
+
+        function buildTree() {
+            return Math.random() < 0.5 ? buildFir() : buildBroadleaf();
+        }
+
+        function buildWell() {
+            const g = new THREE.Group();
+
+            const stoneMat = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 1 });
+
+            const ring = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.4, 0.4, 0.35, 16, 1, true),
+                stoneMat
+            );
+            ring.position.y = 0.175;
+            ring.castShadow = true; ring.receiveShadow = true;
+            g.add(ring);
+
+            const water = new THREE.Mesh(
+                new THREE.CircleGeometry(0.38, 16),
+                new THREE.MeshStandardMaterial({
+                    color: 0x1e5f8a, roughness: 0.2, metalness: 0.6
+                })
+            );
+            water.rotation.x = -Math.PI / 2;
+            water.position.y = 0.3;
+            g.add(water);
+
+            const postMat = new THREE.MeshStandardMaterial({ color: 0x5a3a1f, roughness: 1 });
+            for (const x of [-0.35, 0.35]) {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.7, 0.08), postMat);
+                post.position.set(x, 0.35 + 0.175, 0);
+                post.castShadow = true;
+                g.add(post);
+            }
+
+            const roof = new THREE.Mesh(
+                new THREE.ConeGeometry(0.55, 0.35, 4),
+                new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 0.9 })
+            );
+            roof.position.y = 1.05;
+            roof.rotation.y = Math.PI / 4;
+            roof.castShadow = true;
+            g.add(roof);
+
+            return g;
+        }
+
+        const BUILDERS = {
+            house: buildHouse,
+            tree:  buildTree,
+            well:  buildWell,
+            truck: buildTruck,
+        };
+        // --- Грузовичок: кабина, кузов, 4 колеса ---
+        function buildTruck() {
+            const g = new THREE.Group();
+
+            // Кузов (задняя часть)
+            const body = new THREE.Mesh(
+                new THREE.BoxGeometry(1.4, 0.5, 1),
+                new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.7 })
+            );
+            body.position.set(-0.25, 0.55, 0);
+            body.castShadow = true; body.receiveShadow = true;
+            g.add(body);
+
+            // Кабина (передняя часть)
+            const cabin = new THREE.Mesh(
+                new THREE.BoxGeometry(0.7, 0.55, 0.7),
+                new THREE.MeshStandardMaterial({ color: 0xaa0000, roughness: 0.7 })
+            );
+            cabin.position.set(0.85, 0.6, 0);
+            cabin.castShadow = true; cabin.receiveShadow = true;
+            g.add(cabin);
+
+            // Лобовое стекло (тёмный кубик спереди кабины)
+            const glass = new THREE.Mesh(
+                new THREE.BoxGeometry(0.06, 0.3, 0.55),
+                new THREE.MeshStandardMaterial({ color: 0x223344, roughness: 0.2, metalness: 0.6 })
+            );
+            glass.position.set(1.22, 0.7, 0);
+            g.add(glass);
+
+            // Колёса — 4 штуки
+            const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 1 });
+            const wheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.18, 14);
+            const wheelPositions = [
+                [-0.55, 0.22,  0.42],
+                [-0.55, 0.22, -0.42],
+                [ 0.75, 0.22,  0.42],
+                [ 0.75, 0.22, -0.42],
+            ];
+            for (const [x, y, z] of wheelPositions) {
+                const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+                wheel.rotation.x = Math.PI / 2;
+                wheel.position.set(x, y, z);
+                wheel.castShadow = true;
+                g.add(wheel);
+            }
+            
+            return g;
+        }
+        // ---------- Текущий выбранный тип ----------
+        let currentType = 'house';
+
+        // ---------- Призрак (превью) ----------
+        let ghost = null;
+
+        function getGhostBuilder(type) {
+            if (type === 'tree') return buildFir;
+            return BUILDERS[type];
+        }
+
+        function setGhost(type) {
+            if (ghost) {
+                scene.remove(ghost);
+                ghost.traverse(o => {
+                    if (o.isMesh) {
+                        o.geometry?.dispose();
+                        o.material?.dispose();
+                    }
+                });
+                ghost = null;
+            }
+            if (!type) return;
+
+            ghost = getGhostBuilder(type)();
+            ghost.traverse(o => {
+                if (o.isMesh) {
+                    o.material = o.material.clone();
+                    o.material.transparent = true;
+                    o.material.opacity = 0.45;
+                    o.material.depthWrite = false;
+                    o.castShadow = false;
+                }
+            });
+            ghost.visible = false;
+            scene.add(ghost);
+        }
+
+        // ---------- Палитра ----------
+        const paletteBtns = document.querySelectorAll('.palette-btn');
+        paletteBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                paletteBtns.forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentType = btn.dataset.type;
+                setGhost(currentType);
+            });
+        });
+        setGhost(currentType);
+
+        // ---------- Raycaster ----------
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        const intersection = new THREE.Vector3();
+
+        function updatePointer(e) {
+            pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+        }
+
+        function getSnappedPoint(out) {
+            raycaster.setFromCamera(pointer, camera);
+            if (!raycaster.ray.intersectPlane(plane, out)) return false;
+            if (Math.abs(out.x) > HALF || Math.abs(out.z) > HALF) return false;
+            out.x = Math.floor(out.x / CELL) * CELL + CELL / 2;
+            out.z = Math.floor(out.z / CELL) * CELL + CELL / 2;
+            out.y = 0;
+            return true;
+        }
+
+        // ---------- Хранилище поставленных объектов ----------
+        const placedObjects = []; // массив { group, type }
+        
+        // ---------- Блуждание грузовиков по карте (в режиме ходьбы) ----------
+        const roamingTrucks = []; // { group, target, speed, angle }
+
+        function startTruckRoaming() {
+            // Собираем все грузовики из поставленных объектов
+            roamingTrucks.length = 0;
+            for (const entry of placedObjects) {
+                if (entry.type === 'truck') {
+                    roamingTrucks.push({
+                        group: entry.group,
+                        target: randomGridPoint(),
+                        speed: 2 + Math.random() * 1.5,
+                        angle: Math.random() * Math.PI * 2
+                    });
+                }
+            }
+        }
+
+        function stopTruckRoaming() {
+            roamingTrucks.length = 0;
+        }
+
+        function randomGridPoint() {
+            const x = (Math.random() - 0.5) * (GRID_SIZE - 2);
+            const z = (Math.random() - 0.5) * (GRID_SIZE - 2);
+            return new THREE.Vector2(x, z);
+        }
+
+        // Вызывать каждый кадр в режиме ходьбы (dt — секунды)
+        function updateTruckRoaming(dt) {
+            for (const t of roamingTrucks) {
+                const pos = t.group.position;
+                const dx = t.target.x - pos.x;
+                const dz = t.target.y - pos.z;
+                const dist = Math.hypot(dx, dz);
+
+                // Достигли цели — выбираем новую
+                if (dist < 0.5) {
+                    t.target.copy(randomGridPoint());
+                    continue;
+                }
+
+                // Плавно поворачиваем к цели
+                const desiredAngle = Math.atan2(dx, dz);
+                let diff = desiredAngle - t.angle;
+                while (diff >  Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                t.angle += diff * Math.min(1, dt * 4);
+
+                // Двигаемся вперёд
+                const step = Math.min(t.speed * dt, dist);
+                pos.x += Math.sin(t.angle) * step;
+                pos.z += Math.cos(t.angle) * step;
+                pos.y = 0;
+
+                // Применяем поворот к модели (с учётом того, что грузовик смотрит вдоль +Z)
+                t.group.rotation.y = t.angle - Math.PI / 2;
+            }
+        }
+        // ---------- Режимы: 'edit' | 'walk' ----------
+        let mode = 'edit';
+
+        // ---------- first-person состояние ----------
+        const walkState = {
+            enabled: false,
+            yaw: 0,
+            pitch: 0,
+            speed: 8,
+            velocity: new THREE.Vector3(),
+            keys: { w: false, a: false, s: false, d: false },
+            eyeHeight: 0.7,
+            mouseSensitivity: 0.002,
+            lastX: 0,
+            lastY: 0,
+            initialized: false
+        };
+
+        const modeToggleBtn = document.getElementById('mode-toggle');
+        const crosshair = document.getElementById('crosshair');
+        const fpsHint = document.getElementById('fps-hint');
+        const paletteEl = document.getElementById('palette');
+        const hintEl = document.getElementById('hint');
+
+        // ---------- Движение мыши: обновляем призрак (только в edit) ----------
+        renderer.domElement.addEventListener('pointermove', (e) => {
+            if (mode !== 'edit') return;
+            updatePointer(e);
+            if (!ghost) return;
+            if (getSnappedPoint(intersection)) {
+                ghost.position.copy(intersection);
+                ghost.visible = true;
+            } else {
+                ghost.visible = false;
+            }
+        });
+
+        // ---------- Клик: ставим объект (edit), ЛКМ / удаляем (ПКМ) ----------
+        let downX = 0, downY = 0;
+        const CLICK_THRESHOLD = 5;
+
+        renderer.domElement.addEventListener('pointerdown', (e) => {
+            downX = e.clientX; downY = e.clientY;
+        });
+
+        renderer.domElement.addEventListener('pointerup', (e) => {
+            if (mode !== 'edit') return;
+            if (e.button !== 0 && e.button !== 2) return;
+            if (Math.hypot(e.clientX - downX, e.clientY - downY) > CLICK_THRESHOLD) return;
+
+            updatePointer(e);
+
+            if (e.button === 0) {
+                // ЛКМ — поставить объект
+                if (!getSnappedPoint(intersection)) return;
+                const obj = BUILDERS[currentType]();
+                obj.position.copy(intersection);
+                obj.rotation.y = Math.random() * Math.PI * 2;
+                scene.add(obj);
+                placedObjects.push({ group: obj, type: currentType });
+                ghost.position.copy(intersection);
+            } else if (e.button === 2) {
+                // ПКМ — удалить объект под курсором
+                raycaster.setFromCamera(pointer, camera);
+                // Собираем все меши поставленных объектов
+                const allMeshes = [];
+                placedObjects.forEach((entry, idx) => {
+                    entry.group.traverse(o => {
+                        if (o.isMesh) {
+                            o.userData.placedIndex = idx;
+                            allMeshes.push(o);
+                        }
+                    });
+                });
+                const hits = raycaster.intersectObjects(allMeshes, false);
+                if (hits.length > 0) {
+                    const idx = hits[0].object.userData.placedIndex;
+                    if (idx !== undefined && placedObjects[idx]) {
+                        const removed = placedObjects.splice(idx, 1)[0];
+                        scene.remove(removed.group);
+                        removed.group.traverse(o => {
+                            if (o.isMesh) {
+                                o.geometry?.dispose();
+                                o.material?.dispose();
+                            }
+                        });
+                    }
+                }
+            }
+        });
+
+        // ---------- Переключение режимов ----------
+        function enterWalkMode() {
+            mode = 'walk';
+            walkState.enabled = true;
+            walkState.initialized = false;
+            // Запускаем блуждание грузовиков
+            startTruckRoaming();
+            
+            // Отключаем OrbitControls
+            controls.enabled = false;
+
+            // Скрываем призрак и палитру
+            if (ghost) ghost.visible = false;
+            paletteEl.style.display = 'none';
+            hintEl.textContent = 'WASD — движение · Мышь — обзор · ESC — выход в редактор';
+
+            // Ставим камеру в центр поля на высоту глаз
+            camera.position.set(0, walkState.eyeHeight, 0);
+            walkState.yaw = 0;
+            walkState.pitch = 0;
+            camera.rotation.set(0, 0, 0, 'YXZ');
+
+            // Показываем UI для режима ходьбы
+            crosshair.style.display = 'block';
+            fpsHint.style.display = 'block';
+            modeToggleBtn.textContent = '✏️ Редактор';
+            modeToggleBtn.classList.add('active');
+
+            // Запрос pointer lock
+            renderer.domElement.requestPointerLock();
+        }
+
+        function exitWalkMode() {
+            mode = 'edit';
+            walkState.enabled = false;
+            walkState.velocity.set(0, 0, 0);
+            walkState.keys = { w: false, a: false, s: false, d: false };
+
+            // Включаем OrbitControls
+            controls.enabled = true;
+
+            // Восстанавливаем камеру в изометрическую позицию
+            camera.position.set(30, 30, 30);
+            controls.target.set(0, 0, 0);
+            camera.rotation.set(0, 0, 0);
+            controls.update();
+
+            // Показываем палитру и призрак
+            paletteEl.style.display = 'flex';
+            hintEl.textContent = 'ЛКМ — поставить объект · ПКМ — удалить объект · ЛКМ+движение — вращение · ПКМ+движение — панорама · Колесо — зум';
+
+            // Скрываем UI ходьбы
+            crosshair.style.display = 'none';
+            fpsHint.style.display = 'none';
+            modeToggleBtn.textContent = '🚶 Режим ходьбы';
+            modeToggleBtn.classList.remove('active');
+            
+            stopTruckRoaming();
+            if (ghost) ghost.visible = true;
+            if (document.pointerLockElement) {
+                document.exitPointerLock();
+            }
+        }
+
+        modeToggleBtn.addEventListener('click', () => {
+            if (mode === 'edit') {
+                enterWalkMode();
+            } else {
+                exitWalkMode();
+            }
+        });
+
+        // ESC — выход из режима ходьбы
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Escape' && mode === 'walk') {
+                exitWalkMode();
+            }
+        });
+
+        // ---------- Pointer Lock API для режима ходьбы ----------
+        document.addEventListener('pointerlockchange', () => {
+            if (mode === 'walk' && !document.pointerLockElement) {
+                // Если пользователь нажал ESC, выходим из режима ходьбы
+                // (кроме случая, когда мы сами вызвали exitWalkMode)
+                // Небольшая задержка, чтобы избежать конфликта с нашим ESC-обработчиком
+            }
+        });
+
+        renderer.domElement.addEventListener('mousemove', (e) => {
+            if (mode !== 'walk') return;
+            if (!document.pointerLockElement) return;
+
+            const sensitivity = walkState.mouseSensitivity;
+            walkState.yaw -= e.movementX * sensitivity;
+            walkState.pitch -= e.movementY * sensitivity;
+
+            // Ограничиваем наклон вверх/вниз
+            walkState.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, walkState.pitch));
+
+            camera.rotation.set(walkState.pitch, walkState.yaw, 0, 'YXZ');
+        });
+
+        // ---------- WASD в режиме ходьбы ----------
+        window.addEventListener('keydown', (e) => {
+            if (mode !== 'walk') return;
+            switch (e.code) {
+                case 'KeyW': walkState.keys.w = true; break;
+                case 'KeyA': walkState.keys.a = true; break;
+                case 'KeyS': walkState.keys.s = true; break;
+                case 'KeyD': walkState.keys.d = true; break;
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (mode !== 'walk') return;
+            switch (e.code) {
+                case 'KeyW': walkState.keys.w = false; break;
+                case 'KeyA': walkState.keys.a = false; break;
+                case 'KeyS': walkState.keys.s = false; break;
+                case 'KeyD': walkState.keys.d = false; break;
+            }
+        });
+
+        // ---------- Обновление движения в режиме ходьбы ----------
+        const _forward = new THREE.Vector3();
+        const _right = new THREE.Vector3();
+        const _move = new THREE.Vector3();
+
+        function updateWalk(dt) {
+            if (!walkState.enabled) return;
+
+            // Определяем направление движения по горизонтали (без учёта pitch)
+            _forward.set(-Math.sin(walkState.yaw), 0, -Math.cos(walkState.yaw));
+            _right.set(Math.cos(walkState.yaw), 0, -Math.sin(walkState.yaw));
+
+            _move.set(0, 0, 0);
+            if (walkState.keys.w) _move.add(_forward);
+            if (walkState.keys.s) _move.sub(_forward);
+            if (walkState.keys.d) _move.add(_right);
+            if (walkState.keys.a) _move.sub(_right);
+
+            if (_move.lengthSq() > 0) {
+                _move.normalize().multiplyScalar(walkState.speed * dt);
+            }
+
+            camera.position.add(_move);
+
+            // Ограничиваем позицию в пределах поля
+            camera.position.x = Math.max(-HALF + 0.5, Math.min(HALF - 0.5, camera.position.x));
+            camera.position.z = Math.max(-HALF + 0.5, Math.min(HALF - 0.5, camera.position.z));
+            camera.position.y = walkState.eyeHeight;
+        }
+
+        // ---------- Ресайз ----------
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ---------- Анимация ----------
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.1);
+
+            if (mode === 'walk') {
+                updateWalk(dt);
+                if (mode === 'walk') {
+                    updateWalk(dt);
+                    updateTruckRoaming(dt);   // ← добавить
+                } else {
+                    controls.update();
+                }
+            } else {
+                controls.update();
+            }
+
+            renderer.render(scene, camera);
+        }
+        animate();
+    </script>
+</body>
+</html>
