@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>Дневник Чувства</title>
-    <script type="module" crossorigin src="/feels-diary/assets/index-B0lFlGKZ.js"></script>
-    <link rel="stylesheet" crossorigin href="/feels-diary/assets/index-KMvxqlcu.css">
+    <script type="module" crossorigin src="/feels-diary/assets/index-Dv6-71jk.js"></script>
+    <link rel="stylesheet" crossorigin href="/feels-diary/assets/index-DcE5R0Oq.css">
   </head>
   <body>
     <div class="app">
@@ -18,15 +18,26 @@
       </header>
 
       <main class="layout">
+        <div class="tab-panel" id="panel-diary" role="tabpanel">
         <section class="card">
           <form id="entry-form" class="form" novalidate>
             <div class="field">
-              <label class="field-label" for="event">Что произошло?</label>
-              <textarea id="event" rows="3" placeholder="Опишите событие…"></textarea>
+              <label class="field-label" for="facts">1. Назвать факты. Что происходит?</label>
+              <textarea id="facts" rows="3" placeholder="Опишите события…"></textarea>
             </div>
 
             <div class="field">
-              <span class="field-label">Какая это эмоция?</span>
+              <label class="field-label" for="thoughts">2. Назвать мысли. Что я думаю об этом?</label>
+              <textarea id="thoughts" rows="3" placeholder="Какие приходят мысли…"></textarea>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="feelings">З. Назвать чувства. Какие переживания это у меня вызывает?</label>
+              <textarea id="feelings" rows="3" placeholder="Какие чувства это вызывает…"></textarea>
+            </div>
+
+            <div class="field">
+              <span class="field-label">4. Измерить чувство</span>
               <div class="pad-wrap">
                 <span class="axis-label axis-label--top">интенсивная</span>
                 <span class="axis-label axis-label--bottom">тихая</span>
@@ -50,9 +61,11 @@
               </div>
             </div>
 
-            <button type="submit" id="save-btn" class="primary" disabled>
-              Сохранить запись
-            </button>
+            <div class="save-row">
+              <button type="submit" id="save-btn" class="primary" disabled>
+                Сохранить запись
+              </button>
+            </div>
           </form>
         </section>
 
@@ -61,22 +74,44 @@
             <h2>Записи <span class="badge" id="count">0</span></h2>
           </div>
 
-          <div class="export-row">
-            <div class="field field--inline">
-              <label class="field-label" for="export-date">Дата экспорта</label>
-              <input type="date" id="export-date" />
-            </div>
-            <button type="button" id="export-btn" class="primary">Экспорт .jsonl</button>
-          </div>
-          <p class="hint" id="export-hint"></p>
-
           <div class="entries" id="entries"></div>
           <p class="empty" id="empty">Пока нет записей — создайте первую.</p>
           <button type="button" id="clear-btn" class="danger-link" hidden>
             Удалить все записи
           </button>
         </section>
+        </div>
+
+        <div class="tab-panel" id="panel-settings" role="tabpanel" hidden>
+          <section class="card">
+            <div class="export-row">
+              <div class="field field--inline">
+                <label class="field-label" for="export-date">Дата экспорта</label>
+                <input type="date" id="export-date" />
+              </div>
+              <button type="button" id="export-btn" class="primary">Экспорт .jsonl</button>
+            </div>
+            <p class="hint" id="export-hint"></p>
+          </section>
+        </div>
       </main>
+
+      <nav class="tabs" role="tablist" aria-label="Разделы">
+        <button type="button" class="tab tab--active" data-tab="diary" role="tab" aria-controls="panel-diary" aria-selected="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+          </svg>
+          <span>Дневник</span>
+        </button>
+        <button type="button" class="tab" data-tab="settings" role="tab" aria-controls="panel-settings" aria-selected="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+          <span>Настройки</span>
+        </button>
+      </nav>
 
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
     </div>
